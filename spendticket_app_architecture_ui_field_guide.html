@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpendTicket — App Architecture & UI Field Guide</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            carbon: {
+              950: '#121110',
+              900: '#171614',
+              850: '#1D1C19',
+              800: '#21201D',
+              750: '#2A2824',
+              700: '#35322D',
+            },
+            paper: {
+              100: '#EDEAE2',
+              200: '#D4CFC3',
+              400: '#9E988B',
+              600: '#6B665C',
+            },
+            emeraldTicket: {
+              DEFAULT: '#4E9F7D',
+              dark: '#1D3329',
+              border: '#2E5947',
+            },
+            amberTicket: {
+              DEFAULT: '#F59E0B',
+              dark: '#362712',
+              border: '#66481B',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #121110;
+      color: #EDEAE2;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Subtle tactile receipt noise/grid background */
+    .bg-blueprint {
+      background-image: radial-gradient(rgba(237, 234, 226, 0.06) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    /* Custom Scrollbar inside phone frame & inspector */
+    .phone-scroll::-webkit-scrollbar {
+      width: 3px;
+    }
+    .phone-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .phone-scroll::-webkit-scrollbar-thumb {
+      background: #35322D;
+      border-radius: 99px;
+    }
+
+    /* Thermal dashed stamp badge */
+    .stamp-needed {
+      border: 1px dashed #4E9F7D;
+      background: rgba(78, 159, 125, 0.14);
+      color: #5EC298;
+    }
+    .stamp-not-needed {
+      border: 1px dashed #F59E0B;
+      background: rgba(245, 158, 11, 0.14);
+      color: #FBBF24;
+    }
+
+    /* Hotspot Zone Highlighting */
+    .inspect-zone {
+      position: relative;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      border-radius: 14px;
+    }
+    .inspect-zone.xray-enabled:hover {
+      box-shadow: 0 0 0 1.5px rgba(245, 158, 11, 0.55);
+    }
+    .inspect-zone.zone-active {
+      box-shadow: 0 0 0 2px #F59E0B, 0 0 24px rgba(245, 158, 11, 0.22) !important;
+      z-index: 20;
+    }
+
+    /* Numbered Callout Pin */
+    .hotspot-pin {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: #F59E0B;
+      color: #171614;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 0 2px #171614;
+      cursor: pointer;
+      z-index: 30;
+      transition: transform 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+    }
+    .hotspot-pin:hover {
+      transform: scale(1.15);
+    }
+    .hotspot-pin.pin-active {
+      background: #EDEAE2;
+      color: #171614;
+      transform: scale(1.18);
+      box-shadow: 0 0 0 3px #F59E0B, 0 6px 16px rgba(0, 0, 0, 0.8);
+    }
+    .pins-hidden .hotspot-pin {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.7);
+    }
+
+    /* Custom Range Sliders matching Budget Controls sheet */
+    input[type="range"].ticket-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      background: #2E2C28;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].ticket-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 4px;
+      height: 24px;
+      border-radius: 2px;
+      background: #EDEAE2;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #171614;
+    }
+    input[type="range"].ticket-slider.emerald-thumb::-webkit-slider-thumb {
+      background: #4E9F7D;
+    }
+
+    /* Smooth light-mode preview toggle inside phone */
+    .phone-light {
+      filter: invert(0.91) hue-rotate(180deg);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-blueprint flex flex-col">
+
+  <!-- Top Field Guide Header -->
+  <header class="border-b border-carbon-750 bg-carbon-900/95 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-carbon-800 border border-carbon-700 flex items-center justify-center text-amberTicket">
+          <!-- Ticket SVG Icon -->
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M13 5v2M13 17v2M13 11v2" stroke-dasharray="2 2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-mono font-bold text-sm sm:text-base tracking-tight text-paper-100">SPENDTICKET</h1>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-amberTicket-dark text-amberTicket border border-amberTicket-border">Field Guide v2</span>
+          </div>
+          <p class="text-xs text-paper-400">Interactive Architecture, Tap Actions &amp; Data Flow Reference</p>
+        </div>
+      </div>
+
+      <!-- Guide Controls: X-Ray Pins & Mode Switch -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="toggleXrayBtn" onclick="toggleXrayPins()" class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium bg-carbon-800 border border-carbon-700 hover:border-amberTicket/60 text-paper-100 transition">
+          <span id="xrayDot" class="w-2 h-2 rounded-full bg-amberTicket"></span>
+          <span>X-Ray Pins: <strong id="xrayLabel" class="font-mono text-amberTicket">ON</strong></span>
+        </button>
+
+        <button id="resetDemoBtn" onclick="resetInteractiveDemo()" class="px-3 py-1.5 rounded-xl text-xs font-mono bg-carbon-800 border border-carbon-700 hover:bg-carbon-750 text-paper-200 transition" title="Reset interactive demo states">
+          ↺ Reset State
+        </button>
+      </div>
+    </div>
+
+    <!-- 5-Screen Switcher Bar -->
+    <div class="max-w-7xl mx-auto px-4 pb-3 overflow-x-auto">
+      <div class="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-carbon-950 border border-carbon-800 min-w-max" role="tablist">
+        <button onclick="switchScreen('home')" id="tab-home" class="screen-tab px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2 bg-carbon-800 text-paper-100 border border-carbon-700 shadow-sm">
+          <span class="font-mono text-[10px] text-amberTicket">01</span> Home Inbox
+        </button>
+        <button onclick="switchScreen('dashboard')" id="tab-dashboard" class="screen-tab px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2 text-paper-400 hover:text-paper-100">
+          <span class="font-mono text-[10px] text-paper-600">02</span> Dashboard
+        </button>
+        <button onclick="switchScreen('transactions')" id="tab-transactions" class="screen-tab px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2 text-paper-400 hover:text-paper-100">
+          <span class="font-mono text-[10px] text-paper-600">03</span> Transactions
+        </button>
+        <button onclick="switchScreen('budget')" id="tab-budget" class="screen-tab px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2 text-paper-400 hover:text-paper-100">
+          <span class="font-mono text-[10px] text-paper-600">04</span> Budget Controls Sheet
+        </button>
+        <button onclick="switchScreen('settings')" id="tab-settings" class="screen-tab px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2 text-paper-400 hover:text-paper-100">
+          <span class="font-mono text-[10px] text-paper-600">05</span> Settings &amp; Onboarding
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Interactive Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- LEFT COLUMN: Realistic Android Device Frame -->
+    <section class="lg:col-span-5 flex flex-col items-center">
+      <div class="w-full max-w-[380px] rounded-[38px] p-2.5 bg-carbon-800 border-2 border-carbon-700 shadow-[0_24px_60px_rgba(0,0,0,0.75)] relative">
+        <!-- Phone Inner Screen -->
+        <div id="phoneScreenContainer" class="w-full h-[740px] rounded-[28px] bg-carbon-900 overflow-hidden flex flex-col relative border border-carbon-750 select-none">
+
+          <!-- Android Status Bar -->
+          <div class="px-5 pt-2.5 pb-1.5 flex items-center justify-between text-[11px] font-medium text-paper-100 bg-carbon-900 shrink-0">
+            <div class="flex items-center gap-1.5">
+              <span>4:33 pm</span>
+              <span class="text-paper-400 text-[10px]">⛶</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[10px] font-mono text-paper-200">
+              <span>5G</span>
+              <span>▲</span>
+              <span class="px-1.5 py-0.2 rounded bg-carbon-750 text-paper-100 border border-carbon-700">66</span>
+            </div>
+          </div>
+
+          <!-- Toast / Snackbar inside Phone Mockup -->
+          <div id="phoneToast" class="hidden absolute bottom-20 left-4 right-4 z-50 px-3.5 py-2.5 rounded-xl bg-paper-100 text-carbon-900 text-xs font-medium shadow-xl flex items-center justify-between transition-all">
+            <span id="phoneToastText">Stamped as Needed</span>
+            <span class="font-mono text-[10px] uppercase font-bold text-emeraldTicket-dark">OK</span>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- SCREEN 1: HOME INBOX                                      -->
+          <!-- ========================================================= -->
+          <div id="view-home" class="screen-view flex-1 flex flex-col overflow-hidden">
+            <div class="flex-1 overflow-y-auto phone-scroll px-4 pt-2 pb-4 space-y-3.5">
+
+              <!-- Zone H1: Top Bar -->
+              <div data-zone="home-topbar" class="inspect-zone xray-enabled flex items-center justify-between p-1" onclick="selectZone('home-topbar', event)">
+                <span class="hotspot-pin" style="top: -6px; left: -4px;">1</span>
+                <div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-mono font-bold text-lg tracking-wide text-paper-100">SPEND</span>
+                    <svg class="w-4 h-4 text-paper-200 -rotate-12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+                    </svg>
+                  </div>
+                  <p class="font-mono text-[9px] tracking-widest text-paper-400">HDFC BANK · UPI</p>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button onclick="openBudgetFromPhone(event)" class="px-3 py-1.5 rounded-full bg-carbon-800 border border-carbon-700 hover:border-amberTicket font-mono text-[11px] font-semibold text-paper-100 transition">
+                    <span class="live-weekly-cap">₹1,200</span> INR
+                  </button>
+                  <button onclick="togglePhoneTheme(event)" class="w-8 h-8 rounded-full bg-carbon-800 border border-carbon-700 hover:border-paper-400 flex items-center justify-center text-paper-200 transition" title="Toggle Theme">
+                    ☀
+                  </button>
+                </div>
+              </div>
+
+              <!-- Zone H2: Hero Budget Ticket Card -->
+              <div data-zone="home-hero" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3.5 space-y-3" onclick="selectZone('home-hero', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">2</span>
+
+                <!-- Not Needed This Week Pill -->
+                <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-amberTicket-dark/80 border border-amberTicket-border">
+                  <span class="font-mono text-[10px] font-semibold tracking-wider text-amberTicket">NOT NEEDED THIS WEEK</span>
+                  <span id="homeNotNeededVal" class="font-mono text-xs font-bold text-amberTicket">₹0</span>
+                </div>
+
+                <!-- Left This Week Hero Readout -->
+                <div>
+                  <div class="text-2xl font-bold tracking-tight text-paper-100">
+                    <span id="homeLeftVal">₹985</span> <span class="font-semibold text-xl">left this week</span>
+                  </div>
+                  <div class="mt-2.5 w-full h-1.5 rounded-full bg-carbon-700 overflow-hidden">
+                    <div id="homeWeeklyBar" class="h-full bg-paper-100 rounded-full transition-all duration-300" style="width: 82%;"></div>
+                  </div>
+                  <p class="text-[11px] text-paper-400 mt-1.5">Weekly Score</p>
+                </div>
+
+                <div class="border-t border-carbon-750 pt-2.5 space-y-2.5">
+                  <!-- Monthly Limit -->
+                  <div>
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                      <span class="text-paper-400">Monthly Limit</span>
+                      <span class="font-mono text-paper-200">₹8,613.41 / <span class="live-monthly-cap">₹12,000</span></span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-carbon-700 overflow-hidden">
+                      <div class="h-full bg-paper-100 rounded-full" style="width: 72%;"></div>
+                    </div>
+                  </div>
+
+                  <!-- Month End Savings -->
+                  <div>
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                      <span class="text-paper-400">Month End Savings</span>
+                      <span class="font-mono text-paper-200">₹3,386.59 / <span class="live-savings-cap">₹1,500</span></span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-carbon-700 overflow-hidden">
+                      <div class="h-full bg-emeraldTicket rounded-full" style="width: 100%;"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Zone H3: Untagged Inbox Triage -->
+              <div data-zone="home-inbox" class="inspect-zone xray-enabled space-y-2" onclick="selectZone('home-inbox', event)">
+                <span class="hotspot-pin" style="top: -6px; left: 118px;">3</span>
+
+                <div class="flex items-center justify-between px-0.5">
+                  <span id="homeInboxHeader" class="font-mono text-[10px] tracking-wider text-paper-400 uppercase">UNTAGGED INBOX (1)</span>
+                  <span class="font-mono text-[9px] tracking-wider text-paper-600">9 PM DIGEST ACTIVE</span>
+                </div>
+
+                <!-- Interactive Triage Card -->
+                <div id="homeInboxCard" class="rounded-2xl bg-carbon-800/80 border border-dashed border-carbon-700 p-3.5 space-y-3 transition-all">
+                  <div class="flex items-start justify-between">
+                    <div>
+                      <p class="text-sm font-semibold text-paper-100">Amazon Pay</p>
+                      <p class="font-mono text-[10px] text-paper-400 mt-0.5">07 Dec, 01:30 pm · Ref 634104055929</p>
+                    </div>
+                    <div class="text-right">
+                      <p class="font-mono text-sm font-bold text-paper-100">₹140</p>
+                      <p id="inboxStatusLabel" class="font-mono text-[9px] tracking-wider text-paper-400 mt-0.5">UNTAGGED</p>
+                    </div>
+                  </div>
+
+                  <div id="inboxActionButtons" class="grid grid-cols-2 gap-2.5">
+                    <button onclick="stampInboxItem('NEEDED', event)" class="py-2 rounded-xl bg-emeraldTicket-dark border border-emeraldTicket-border hover:bg-emeraldTicket/25 text-xs font-semibold text-[#64C79D] transition">
+                      Needed
+                    </button>
+                    <button onclick="stampInboxItem('NOT_NEEDED', event)" class="py-2 rounded-xl bg-amberTicket-dark border border-amberTicket-border hover:bg-amberTicket/25 text-xs font-semibold text-amberTicket transition">
+                      Not needed
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Zone H4: Recently Stamped & Grouped Payments -->
+              <div data-zone="home-stamped" class="inspect-zone xray-enabled space-y-2" onclick="selectZone('home-stamped', event)">
+                <span class="hotspot-pin" style="top: -6px; left: 125px;">4</span>
+
+                <div class="flex items-center justify-between px-0.5">
+                  <span class="font-mono text-[10px] tracking-wider text-paper-400 uppercase">RECENTLY STAMPED</span>
+                  <button onclick="navigateFromPhone('transactions', event)" class="text-xs font-medium text-paper-100 hover:text-amberTicket transition">
+                    All Transactions →
+                  </button>
+                </div>
+
+                <!-- Single Stamped Card -->
+                <div class="rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">ASHAPCATERERSRASTAPE</p>
+                    <p class="text-[11px] text-paper-400">lunch</p>
+                    <p class="font-mono text-[9px] text-paper-600 mt-0.5">07 Dec, 12:44 pm · Ref 634103992950</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-sm font-bold text-paper-100">₹75</p>
+                    <span class="inline-block font-mono text-[9px] font-bold px-2 py-0.5 rounded stamp-needed">NEEDED</span>
+                  </div>
+                </div>
+
+                <!-- Expandable Grouped Payments Card -->
+                <div class="rounded-2xl bg-carbon-800 border border-emeraldTicket-border/60 p-3 space-y-2">
+                  <div class="flex items-center justify-between cursor-pointer" onclick="toggleGroupExpand(event)">
+                    <div class="space-y-1">
+                      <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-carbon-750 text-[9px] font-mono text-paper-200">
+                        <span>⧉ 2 PAYMENTS</span>
+                        <span id="groupChevron">⌄</span>
+                      </div>
+                      <p class="text-xs font-semibold text-paper-100">for Milk &amp; Bread</p>
+                      <p class="font-mono text-[9px] text-paper-400">JETHARAM B CHAUDHARI · JETHARAM B CHAU...</p>
+                      <p class="font-mono text-[9px] text-paper-600">06 Dec, 09:49 am - 09:50 am</p>
+                    </div>
+                    <div class="text-right space-y-1">
+                      <p class="font-mono text-sm font-bold text-paper-100">₹82</p>
+                      <span class="inline-block font-mono text-[9px] font-bold px-2 py-0.5 rounded stamp-needed">NEEDED</span>
+                    </div>
+                  </div>
+
+                  <!-- Expanded Sub-Items -->
+                  <div id="groupChildren" class="hidden pt-2 border-t border-carbon-750 space-y-1.5 text-[11px]">
+                    <div class="flex justify-between text-paper-400 font-mono">
+                      <span>• 09:49 am · JETHARAM B CHAUDHARI</span>
+                      <span class="text-paper-200">₹52</span>
+                    </div>
+                    <div class="flex justify-between text-paper-400 font-mono">
+                      <span>• 09:50 am · JETHARAM B CHAUDHARI</span>
+                      <span class="text-paper-200">₹30</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Compact Row -->
+                <div class="rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">SANGAMESHWAR</p>
+                    <p class="font-mono text-[9px] text-paper-600 mt-0.5">05 Dec, 07:15 pm · Ref 633901736153</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-sm font-bold text-paper-100">₹30</p>
+                    <span class="inline-block font-mono text-[9px] font-bold px-2 py-0.5 rounded stamp-needed">NEEDED</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zone H5: Bottom Navigation Bar -->
+            <div data-zone="home-bottomnav" class="inspect-zone xray-enabled shrink-0 bg-carbon-850 border-t border-carbon-750 px-4 py-2 grid grid-cols-3 gap-2" onclick="selectZone('home-bottomnav', event)">
+              <span class="hotspot-pin" style="top: -12px; right: 12px;">5</span>
+              <button onclick="navigateFromPhone('home', event)" class="flex flex-col items-center py-1 rounded-xl bg-amberTicket-dark/70 text-amberTicket">
+                <span class="text-sm">⌂</span>
+                <span class="text-[10px] font-medium">Home</span>
+              </button>
+              <button onclick="navigateFromPhone('dashboard', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100">
+                <span class="text-sm">📊</span>
+                <span class="text-[10px]">Dashboard</span>
+              </button>
+              <button onclick="navigateFromPhone('transactions', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100 relative">
+                <span class="text-sm">🧾</span>
+                <span id="navBadgeCount" class="absolute top-0.5 right-6 w-4 h-4 rounded-full bg-paper-200 text-carbon-900 font-mono text-[9px] font-bold flex items-center justify-center">1</span>
+                <span class="text-[10px]">Transactions</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- SCREEN 2: DASHBOARD                                       -->
+          <!-- ========================================================= -->
+          <div id="view-dashboard" class="screen-view hidden flex-1 flex flex-col overflow-hidden">
+            <div class="flex-1 overflow-y-auto phone-scroll px-4 pt-2 pb-4 space-y-3">
+
+              <!-- Zone D1: Dashboard Header -->
+              <div data-zone="dash-header" class="inspect-zone xray-enabled flex items-center justify-between p-1" onclick="selectZone('dash-header', event)">
+                <span class="hotspot-pin" style="top: -6px; left: -4px;">1</span>
+                <div>
+                  <h2 class="font-mono font-bold text-base tracking-wide text-paper-100">DASHBOARD</h2>
+                  <p class="font-mono text-[9px] tracking-wider text-paper-400">THIS WEEK · 07 DEC - 13 DEC</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="openBudgetFromPhone(event)" class="px-3 py-1.5 rounded-full bg-carbon-800 border border-carbon-700 hover:border-amberTicket font-mono text-[11px] font-semibold text-paper-100">
+                    <span class="live-weekly-cap">₹1,200</span> INR
+                  </button>
+                  <button onclick="togglePhoneTheme(event)" class="w-8 h-8 rounded-full bg-carbon-800 border border-carbon-700 flex items-center justify-center text-paper-200">☀</button>
+                </div>
+              </div>
+
+              <!-- Zone D2: 3-Column Summary Strip -->
+              <div data-zone="dash-strip" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3 grid grid-cols-3 gap-2" onclick="selectZone('dash-strip', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">2</span>
+                <div>
+                  <p class="font-mono text-[9px] text-paper-400">SPENT</p>
+                  <p class="font-mono text-sm font-bold text-paper-100 mt-0.5">₹215</p>
+                </div>
+                <div>
+                  <p class="font-mono text-[9px] text-paper-400">LEFT</p>
+                  <p class="font-mono text-sm font-bold text-emeraldTicket mt-0.5">₹985</p>
+                </div>
+                <div>
+                  <p class="font-mono text-[9px] text-paper-400">AVG / DAY</p>
+                  <p class="font-mono text-sm font-bold text-amberTicket mt-0.5">₹215</p>
+                </div>
+              </div>
+
+              <!-- Zone D3: Daily Spend vs Pace Chart -->
+              <div data-zone="dash-pace" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3.5 space-y-3" onclick="selectZone('dash-pace', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">3</span>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="font-mono text-[9px] tracking-wider text-paper-400">DAILY SPEND VS PACE</p>
+                    <p class="text-xs font-medium text-paper-100 mt-0.5">1 day above daily pace</p>
+                  </div>
+                  <span class="font-mono text-[9px] px-2 py-1 rounded-lg bg-carbon-900 border border-carbon-700 text-paper-200">
+                    PACE ₹171.43/D
+                  </span>
+                </div>
+
+                <!-- Bar Chart Canvas -->
+                <div class="relative pt-3 pb-1">
+                  <!-- Dashed Pace Line -->
+                  <div class="absolute left-0 right-0 border-t border-dashed border-amberTicket/80 flex justify-end" style="top: 34px;"></div>
+
+                  <div class="grid grid-cols-7 gap-2 items-end h-28 border-b border-carbon-700 pb-1">
+                    <!-- Monday Spike -->
+                    <div class="flex flex-col items-center h-full justify-end">
+                      <div class="w-5 rounded-t-md bg-amberTicket" style="height: 84%;"></div>
+                    </div>
+                    <!-- Tue - Sun Empty -->
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                    <div class="flex flex-col items-center h-full justify-end"><div class="w-5 h-0.5 bg-carbon-750"></div></div>
+                  </div>
+
+                  <!-- Day Labels -->
+                  <div class="grid grid-cols-7 gap-2 text-center font-mono text-[9px] pt-1.5">
+                    <div><span class="text-paper-100 font-bold block">M</span><span class="text-amberTicket text-[8px]">215</span></div>
+                    <div><span class="text-paper-400 block">T</span><span class="text-paper-600">-</span></div>
+                    <div><span class="text-paper-400 block">W</span><span class="text-paper-600">-</span></div>
+                    <div><span class="text-paper-400 block">T</span><span class="text-paper-600">-</span></div>
+                    <div><span class="text-paper-400 block">F</span><span class="text-paper-600">-</span></div>
+                    <div><span class="text-paper-400 block">S</span><span class="text-paper-600">-</span></div>
+                    <div><span class="text-paper-400 block">S</span><span class="text-paper-600">-</span></div>
+                  </div>
+                </div>
+
+                <!-- Chart Legend -->
+                <div class="flex items-center justify-between text-[9px] font-mono text-paper-400 pt-1">
+                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-paper-100 inline-block"></span> Within pace</span>
+                  <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-amberTicket inline-block"></span> Above pace</span>
+                  <span class="flex items-center gap-1"><span class="text-amberTicket">••••</span> Allowance ÷ 7</span>
+                </div>
+              </div>
+
+              <!-- Zone D4: Needed vs Not Needed Breakdown -->
+              <div data-zone="dash-breakdown" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3.5 space-y-2.5" onclick="selectZone('dash-breakdown', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">4</span>
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[9px] tracking-wider text-paper-400">NEEDED VS NOT NEEDED</span>
+                  <span class="font-mono text-xs font-bold text-paper-100">₹215</span>
+                </div>
+
+                <!-- Segmented Bar -->
+                <div class="w-full h-2 rounded-full bg-carbon-700 overflow-hidden flex">
+                  <div class="bg-emeraldTicket h-full" style="width: 35%;"></div>
+                  <div class="bg-paper-600/50 h-full" style="width: 65%;"></div>
+                </div>
+
+                <!-- 3 Breakdown Pills -->
+                <div class="space-y-1.5 text-xs">
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-emeraldTicket-dark/60 border border-emeraldTicket-border/60">
+                    <span class="flex items-center gap-2 text-paper-100"><span class="w-2 h-2 rounded-full bg-emeraldTicket"></span> Needed <span class="font-mono text-[10px] text-paper-400">35%</span></span>
+                    <span class="font-mono font-semibold text-emeraldTicket">₹75</span>
+                  </div>
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-amberTicket-dark/50 border border-amberTicket-border/60">
+                    <span class="flex items-center gap-2 text-paper-100"><span class="w-2 h-2 rounded-full bg-amberTicket"></span> Not needed <span class="font-mono text-[10px] text-paper-400">0%</span></span>
+                    <span class="font-mono font-semibold text-amberTicket">₹0</span>
+                  </div>
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-carbon-850 border border-carbon-700">
+                    <span class="flex items-center gap-2 text-paper-100"><span class="w-2 h-2 rounded-full bg-paper-400"></span> Untagged <span class="font-mono text-[10px] text-paper-400">65%</span></span>
+                    <span class="font-mono font-semibold text-paper-200">₹140</span>
+                  </div>
+                </div>
+
+                <div class="pt-1 text-right">
+                  <button onclick="navigateFromPhone('home', event)" class="text-[11px] font-medium text-paper-100 hover:text-amberTicket transition">
+                    Tag in Home Inbox →
+                  </button>
+                </div>
+              </div>
+
+              <!-- Zone D5: Limits & Savings Goals -->
+              <div data-zone="dash-goals" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3.5 space-y-2.5" onclick="selectZone('dash-goals', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">5</span>
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[9px] tracking-wider text-paper-400">LIMITS &amp; SAVINGS GOALS</span>
+                  <button onclick="openBudgetFromPhone(event)" class="text-[11px] font-semibold text-paper-100 hover:text-amberTicket transition">Edit Goals</button>
+                </div>
+
+                <div class="rounded-xl bg-carbon-850 border border-carbon-750 p-2.5 space-y-1.5">
+                  <div class="flex justify-between text-xs">
+                    <span class="font-medium text-paper-100">Monthly Spending Limit</span>
+                    <span class="font-mono text-[10px] text-paper-400">72% used</span>
+                  </div>
+                  <p class="font-mono text-[11px] text-paper-200">₹8,613.41 of ₹12,000</p>
+                  <div class="w-full h-1.5 rounded-full bg-carbon-700"><div class="h-full bg-paper-100 rounded-full" style="width: 72%;"></div></div>
+                  <p class="font-mono text-[9px] text-paper-400">₹3,386.59 remaining this month</p>
+                </div>
+
+                <div class="rounded-xl bg-carbon-850 border border-carbon-750 p-2.5 space-y-1.5">
+                  <div class="flex justify-between text-xs">
+                    <span class="font-medium text-paper-100">Month End Savings Target</span>
+                    <span class="font-mono text-[10px] text-emeraldTicket">100%</span>
+                  </div>
+                  <p class="font-mono text-[11px] text-paper-200">₹3,386.59 headroom vs ₹1,500 goal</p>
+                  <div class="w-full h-1.5 rounded-full bg-carbon-700"><div class="h-full bg-emeraldTicket rounded-full" style="width: 100%;"></div></div>
+                  <p class="font-mono text-[9px] text-paper-400">On track for month end target</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Shared Bottom Nav -->
+            <div class="shrink-0 bg-carbon-850 border-t border-carbon-750 px-4 py-2 grid grid-cols-3 gap-2">
+              <button onclick="navigateFromPhone('home', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100">
+                <span class="text-sm">⌂</span><span class="text-[10px]">Home</span>
+              </button>
+              <button onclick="navigateFromPhone('dashboard', event)" class="flex flex-col items-center py-1 rounded-xl bg-amberTicket-dark/70 text-amberTicket">
+                <span class="text-sm">📊</span><span class="text-[10px] font-medium">Dashboard</span>
+              </button>
+              <button onclick="navigateFromPhone('transactions', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100 relative">
+                <span class="text-sm">🧾</span><span class="text-[10px]">Transactions</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- SCREEN 3: TRANSACTIONS LEDGER                             -->
+          <!-- ========================================================= -->
+          <div id="view-transactions" class="screen-view hidden flex-1 flex flex-col overflow-hidden">
+            <div class="flex-1 overflow-y-auto phone-scroll px-4 pt-2 pb-4 space-y-3">
+
+              <!-- Zone T1: Ledger Header & Sort -->
+              <div data-zone="tx-header" class="inspect-zone xray-enabled flex items-center justify-between p-1" onclick="selectZone('tx-header', event)">
+                <span class="hotspot-pin" style="top: -6px; left: -4px;">1</span>
+                <div>
+                  <h2 class="font-mono font-bold text-base tracking-wide text-paper-100">TRANSACTIONS</h2>
+                  <p class="font-mono text-[9px] tracking-wider text-paper-400">21 DEBITS · 1 GROUP · ₹9,607.76</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="toggleSortOrder(event)" class="px-2.5 py-1.5 rounded-full bg-carbon-800 border border-carbon-700 font-mono text-[10px] text-paper-100">
+                    <span id="sortOrderLabel">↓ Newest</span>
+                  </button>
+                  <button onclick="togglePhoneTheme(event)" class="w-8 h-8 rounded-full bg-carbon-800 border border-carbon-700 flex items-center justify-center text-paper-200">☀</button>
+                </div>
+              </div>
+
+              <!-- Zone T2: Multi-Axis Filter & Grouping Strips -->
+              <div data-zone="tx-filters" class="inspect-zone xray-enabled space-y-2 p-1" onclick="selectZone('tx-filters', event)">
+                <span class="hotspot-pin" style="top: -6px; right: 6px;">2</span>
+
+                <!-- Horizon Strip -->
+                <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[10px] font-medium">
+                  <span class="px-2.5 py-1 rounded-xl bg-paper-100 text-carbon-900 font-semibold shrink-0">All Time</span>
+                  <span class="px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400 shrink-0">This Week</span>
+                  <span class="px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400 shrink-0">This Month</span>
+                  <span class="px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400 shrink-0">📅 Custom</span>
+                </div>
+
+                <!-- Group By Strip -->
+                <div class="flex items-center justify-between text-[9px] font-mono text-paper-400">
+                  <span>GROUP BY</span>
+                  <div class="flex items-center gap-1">
+                    <span class="px-2 py-0.5 rounded bg-paper-100 text-carbon-900 font-bold">Day</span>
+                    <span class="px-2 py-0.5 rounded bg-carbon-800 text-paper-400">Month</span>
+                    <span class="px-2 py-0.5 rounded bg-carbon-800 text-paper-400">Year</span>
+                    <span class="px-2 py-0.5 rounded bg-carbon-800 text-paper-400">Flat</span>
+                  </div>
+                </div>
+
+                <!-- Interactive Tag Filter Pills -->
+                <div class="flex items-center gap-1.5 text-[10px] font-medium">
+                  <button onclick="filterTxTag('ALL', event)" id="txFilter-ALL" class="tx-filter-pill px-2.5 py-1 rounded-xl bg-paper-100 text-carbon-900 font-semibold">All</button>
+                  <button onclick="filterTxTag('UNTAGGED', event)" id="txFilter-UNTAGGED" class="tx-filter-pill px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400">Untagged</button>
+                  <button onclick="filterTxTag('NEEDED', event)" id="txFilter-NEEDED" class="tx-filter-pill px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400">Needed</button>
+                  <button onclick="filterTxTag('NOT_NEEDED', event)" id="txFilter-NOT_NEEDED" class="tx-filter-pill px-2.5 py-1 rounded-xl bg-carbon-800 border border-carbon-700 text-paper-400">Not needed</button>
+                </div>
+              </div>
+
+              <!-- Zone T3: Date-Grouped Ledger List -->
+              <div data-zone="tx-list" class="inspect-zone xray-enabled space-y-2.5" onclick="selectZone('tx-list', event)">
+                <span class="hotspot-pin" style="top: -6px; left: 140px;">3</span>
+
+                <!-- Date Group Header -->
+                <div class="flex items-center justify-between font-mono text-[9px] text-paper-400 pt-1">
+                  <span>TODAY · 07 DEC 2026</span>
+                  <span>2 · ₹215</span>
+                </div>
+
+                <div class="tx-row rounded-2xl bg-carbon-800/80 border border-dashed border-carbon-700 p-3 flex items-center justify-between" data-tag="UNTAGGED">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">Amazon Pay</p>
+                    <p class="font-mono text-[9px] text-paper-400">07 Dec, 01:30 pm · Ref 634104055929</p>
+                  </div>
+                  <div class="text-right">
+                    <p class="font-mono text-xs font-bold text-paper-100">₹140</p>
+                    <span class="font-mono text-[8px] text-paper-400">UNTAGGED</span>
+                  </div>
+                </div>
+
+                <div class="tx-row rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between" data-tag="NEEDED">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">ASHAPCATERERSRASTAPE</p>
+                    <p class="text-[10px] text-paper-400">lunch</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-xs font-bold text-paper-100">₹75</p>
+                    <span class="inline-block font-mono text-[8px] font-bold px-1.5 py-0.5 rounded stamp-needed">NEEDED</span>
+                  </div>
+                </div>
+
+                <!-- Earlier Date Section with High-Value Rent & Not Needed Stamps -->
+                <div class="flex items-center justify-between font-mono text-[9px] text-paper-400 pt-1">
+                  <span>04 DEC 2026</span>
+                  <span>4 · ₹7,524.41</span>
+                </div>
+
+                <div class="tx-row rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between" data-tag="NOT_NEEDED">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">ASHAPCATERERSRASTAPE</p>
+                    <p class="font-mono text-[9px] text-paper-400">04 Dec, 04:27 pm · Ref 633808820282</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-xs font-bold text-paper-100">₹27</p>
+                    <span class="inline-block font-mono text-[8px] font-bold px-1.5 py-0.5 rounded stamp-not-needed">NOT NEEDED</span>
+                  </div>
+                </div>
+
+                <div class="tx-row rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between" data-tag="NEEDED">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">AKSHATA SHUBHAM POKH</p>
+                    <p class="text-[10px] text-amberTicket font-medium">Room rent</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-xs font-bold text-paper-100">₹7,000</p>
+                    <span class="inline-block font-mono text-[8px] font-bold px-1.5 py-0.5 rounded stamp-needed">NEEDED</span>
+                  </div>
+                </div>
+
+                <div class="tx-row rounded-2xl bg-carbon-800 border border-carbon-750 p-3 flex items-center justify-between" data-tag="NOT_NEEDED">
+                  <div>
+                    <p class="text-xs font-semibold text-paper-100">Amazon Pay</p>
+                    <p class="font-mono text-[9px] text-paper-400">02 Dec, 09:55 pm · Ref 633697726674</p>
+                  </div>
+                  <div class="text-right space-y-1">
+                    <p class="font-mono text-xs font-bold text-paper-100">₹500</p>
+                    <span class="inline-block font-mono text-[8px] font-bold px-1.5 py-0.5 rounded stamp-not-needed">NOT NEEDED</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Shared Bottom Nav -->
+            <div class="shrink-0 bg-carbon-850 border-t border-carbon-750 px-4 py-2 grid grid-cols-3 gap-2">
+              <button onclick="navigateFromPhone('home', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100">
+                <span class="text-sm">⌂</span><span class="text-[10px]">Home</span>
+              </button>
+              <button onclick="navigateFromPhone('dashboard', event)" class="flex flex-col items-center py-1 rounded-xl text-paper-400 hover:text-paper-100">
+                <span class="text-sm">📊</span><span class="text-[10px]">Dashboard</span>
+              </button>
+              <button onclick="navigateFromPhone('transactions', event)" class="flex flex-col items-center py-1 rounded-xl bg-amberTicket-dark/70 text-amberTicket">
+                <span class="text-sm">🧾</span><span class="text-[10px] font-medium">Transactions</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- SCREEN 4: BUDGET CONTROLS BOTTOM SHEET                    -->
+          <!-- ========================================================= -->
+          <div id="view-budget" class="screen-view hidden flex-1 flex flex-col bg-carbon-950/90">
+            <!-- Dimmed Background Peek -->
+            <div class="h-10 px-6 flex items-center justify-between opacity-35 text-[10px] font-mono">
+              <span>M 215</span><span>T -</span><span>W -</span><span>T -</span><span>F -</span>
+            </div>
+
+            <!-- Modal Bottom Sheet -->
+            <div class="flex-1 rounded-t-[28px] bg-carbon-900 border-t border-carbon-700 p-4 flex flex-col justify-between overflow-y-auto phone-scroll space-y-3">
+              <!-- Drag Handle -->
+              <div class="w-10 h-1 rounded-full bg-carbon-700 mx-auto"></div>
+
+              <!-- Zone B1: Sheet Header & Live Save Badge -->
+              <div data-zone="budget-header" class="inspect-zone xray-enabled flex items-center justify-between p-1" onclick="selectZone('budget-header', event)">
+                <span class="hotspot-pin" style="top: -6px; right: 86px;">1</span>
+                <div>
+                  <p class="font-mono text-[9px] tracking-wider text-paper-400">LIMITS &amp; SAVINGS GOALS</p>
+                  <h2 class="text-lg font-bold text-paper-100">Budget Controls</h2>
+                </div>
+                <span class="font-mono text-[9px] font-bold px-2.5 py-1 rounded-full stamp-needed">LIVE SAVE</span>
+              </div>
+
+              <!-- Zone B2: Weekly Limit Slider + Presets -->
+              <div data-zone="budget-weekly" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3 space-y-2.5" onclick="selectZone('budget-weekly', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">2</span>
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-medium text-paper-100">Weekly Limit</span>
+                  <span id="sheetWeeklyLabel" class="font-mono text-sm font-bold text-paper-100">₹1,200</span>
+                </div>
+                <input id="weeklySlider" type="range" min="500" max="5000" step="100" value="1200" oninput="updateBudgetSliders('weekly', this.value)" class="ticket-slider" />
+                <div class="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
+                  <button onclick="setPreset('weekly', 1200, event)" class="py-1.5 rounded-xl bg-carbon-750 border border-paper-400 text-paper-100 font-semibold">Auto</button>
+                  <button onclick="setPreset('weekly', 1500, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹1,500</button>
+                  <button onclick="setPreset('weekly', 2500, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹2,500</button>
+                  <button onclick="setPreset('weekly', 4000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹4,000</button>
+                </div>
+              </div>
+
+              <!-- Zone B3: Monthly Limit Slider + Presets -->
+              <div data-zone="budget-monthly" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3 space-y-2.5" onclick="selectZone('budget-monthly', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">3</span>
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-medium text-paper-100">Monthly Limit</span>
+                  <span id="sheetMonthlyLabel" class="font-mono text-sm font-bold text-paper-100">₹12,000</span>
+                </div>
+                <input id="monthlySlider" type="range" min="0" max="30000" step="1000" value="12000" oninput="updateBudgetSliders('monthly', this.value)" class="ticket-slider" />
+                <div class="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
+                  <button onclick="setPreset('monthly', 0, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">Off</button>
+                  <button onclick="setPreset('monthly', 5000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹5,000</button>
+                  <button onclick="setPreset('monthly', 10000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹10,000</button>
+                  <button onclick="setPreset('monthly', 20000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400 hover:text-paper-100">₹20,000</button>
+                </div>
+              </div>
+
+              <!-- Zone B4: Savings Target & Horizon Toggle -->
+              <div data-zone="budget-savings" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-3 space-y-2.5" onclick="selectZone('budget-savings', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">4</span>
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-medium text-paper-100">Savings Target</span>
+                  <span id="sheetSavingsLabel" class="font-mono text-sm font-bold text-emeraldTicket">₹1,500</span>
+                </div>
+                <input id="savingsSlider" type="range" min="0" max="10000" step="500" value="1500" oninput="updateBudgetSliders('savings', this.value)" class="ticket-slider emerald-thumb" />
+                <div class="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
+                  <button onclick="setPreset('savings', 0, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400">Off</button>
+                  <button onclick="setPreset('savings', 1000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400">₹1,000</button>
+                  <button onclick="setPreset('savings', 2500, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400">₹2,500</button>
+                  <button onclick="setPreset('savings', 5000, event)" class="py-1.5 rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400">₹5,000</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-1 text-xs font-medium">
+                  <button id="horizonWeekBtn" onclick="setHorizon('week', event)" class="py-2 rounded-full bg-carbon-850 border border-carbon-700 text-paper-400">Week End</button>
+                  <button id="horizonMonthBtn" onclick="setHorizon('month', event)" class="py-2 rounded-full bg-emeraldTicket text-carbon-950 font-semibold">Month End</button>
+                </div>
+              </div>
+
+              <!-- Done CTA -->
+              <button onclick="navigateFromPhone('dashboard', event)" class="w-full py-3 rounded-full bg-paper-100 hover:bg-white text-carbon-950 font-semibold text-sm transition">
+                Done
+              </button>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- SCREEN 5: SETTINGS & ONBOARDING CARD                      -->
+          <!-- ========================================================= -->
+          <div id="view-settings" class="screen-view hidden flex-1 flex flex-col overflow-hidden">
+            <div class="flex-1 overflow-y-auto phone-scroll px-4 pt-3 pb-6 space-y-4">
+
+              <!-- Zone S1: Direct Numeric Budget Settings -->
+              <div data-zone="settings-inputs" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-4 space-y-3" onclick="selectZone('settings-inputs', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">1</span>
+                <div class="flex items-start justify-between">
+                  <div class="flex items-center gap-2.5">
+                    <span class="text-paper-200 text-base">🎛</span>
+                    <div>
+                      <h3 class="text-sm font-bold text-paper-100">Budget Settings</h3>
+                      <p class="text-[11px] text-paper-400">Limits &amp; savings auto-save live</p>
+                    </div>
+                  </div>
+                  <span class="font-mono text-[9px] font-bold px-2 py-0.5 rounded-md stamp-needed">AUTO-SAVE</span>
+                </div>
+
+                <!-- Weekly Outlined Field -->
+                <div class="relative rounded-xl border border-carbon-700 px-3 py-2.5 flex items-center justify-between">
+                  <span class="absolute -top-2 left-2.5 px-1 bg-carbon-800 text-[9px] text-paper-400">Weekly spending limit (₹)</span>
+                  <span class="font-mono text-xs text-paper-100">₹ 1200</span>
+                  <button onclick="showPhoneToast('Auto-calculated from 4-week rolling baseline')" class="text-[11px] font-semibold text-paper-100 hover:text-amberTicket">Auto</button>
+                </div>
+
+                <!-- Monthly Outlined Field -->
+                <div class="relative rounded-xl border border-carbon-700 px-3 py-2.5">
+                  <span class="absolute -top-2 left-2.5 px-1 bg-carbon-800 text-[9px] text-paper-400">Monthly spending limit (optional)</span>
+                  <span class="font-mono text-xs text-paper-100">₹ 12000</span>
+                </div>
+
+                <!-- Savings Outlined Field -->
+                <div class="relative rounded-xl border border-carbon-700 px-3 py-2.5">
+                  <span class="absolute -top-2 left-2.5 px-1 bg-carbon-800 text-[9px] text-paper-400">Savings target (optional)</span>
+                  <span class="font-mono text-xs text-paper-100">₹ 1500</span>
+                </div>
+
+                <!-- Horizon Selector -->
+                <div class="space-y-1.5 pt-1">
+                  <p class="font-mono text-[9px] tracking-wider text-paper-400">SAVINGS TARGET HORIZON</p>
+                  <div class="grid grid-cols-2 gap-2 text-xs font-medium">
+                    <div class="py-2 text-center rounded-xl bg-carbon-850 border border-carbon-700 text-paper-400">Week End</div>
+                    <div class="py-2 text-center rounded-xl bg-paper-100 text-carbon-950 font-semibold">Month End</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Zone S2: App Onboarding Trip Replay Card -->
+              <div data-zone="settings-onboarding" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800 border border-carbon-750 p-4 flex items-center justify-between" onclick="selectZone('settings-onboarding', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">2</span>
+                <div class="flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-full bg-carbon-750 flex items-center justify-center text-paper-100">🧭</div>
+                  <div>
+                    <h3 class="text-sm font-bold text-paper-100">App Onboarding Trip</h3>
+                    <p class="text-[11px] text-paper-400">4-step visual walkthrough</p>
+                  </div>
+                </div>
+                <button onclick="showPhoneToast('Launching 4-step Onboarding Walkthrough...')" class="px-3 py-1.5 rounded-xl bg-carbon-750 hover:bg-paper-100 hover:text-carbon-950 text-xs font-semibold text-paper-100 transition">
+                  Replay
+                </button>
+              </div>
+
+              <!-- Zone S3: Widget & Privacy Architecture Summary Card -->
+              <div data-zone="settings-widgets" class="inspect-zone xray-enabled rounded-2xl bg-carbon-800/70 border border-carbon-750 p-4 space-y-2" onclick="selectZone('settings-widgets', event)">
+                <span class="hotspot-pin" style="top: -8px; right: 10px;">3</span>
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] tracking-wider text-amberTicket uppercase">OFFLINE ENGINE &amp; WIDGETS</span>
+                  <span class="font-mono text-[9px] text-paper-400">NO CLOUD</span>
+                </div>
+                <p class="text-xs text-paper-200 leading-relaxed">
+                  All HDFC UPI SMS parsing happens strictly in memory. Room DB powers both 4×2 Glance home screen widgets (Thermal Stub &amp; Hanging Bars scaled to <span class="font-mono text-amberTicket">Avg/Day</span>).
+                </p>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- Android Gesture Pill -->
+          <div class="py-1.5 bg-carbon-900 flex justify-center shrink-0">
+            <div class="w-28 h-1 rounded-full bg-paper-600/60"></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-[11px] font-mono text-paper-400 mt-3 text-center">
+        Tip: Click any numbered <span class="text-amberTicket font-bold">●</span> pin or interact directly with buttons inside the phone.
+      </p>
+    </section>
+
+    <!-- RIGHT COLUMN: Architectural & Tap-Behavior Inspector Panel -->
+    <section class="lg:col-span-7 space-y-4">
+
+      <!-- Screen Overview Banner -->
+      <div class="rounded-2xl bg-carbon-800 border border-carbon-750 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="screenBadge" class="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-carbon-750 text-amberTicket border border-carbon-700">SCREEN 01 / 05</span>
+            <span class="font-mono text-[11px] text-paper-400">Keyboard: <kbd class="px-1.5 py-0.5 rounded bg-carbon-900 border border-carbon-700 text-paper-200">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-carbon-900 border border-carbon-700 text-paper-200">→</kbd> step pins</span>
+          </div>
+          <h2 id="screenOverviewTitle" class="text-xl font-bold text-paper-100 mt-1.5">Home Screen — Daily Triage &amp; Budget Pulse</h2>
+          <p id="screenOverviewDesc" class="text-sm text-paper-400 mt-1">Your primary daily landing screen: checks remaining weekly allowance at a glance and stamps incoming UPI debits in one tap.</p>
+        </div>
+
+        <!-- Step Prev/Next Buttons -->
+        <div class="flex items-center gap-2">
+          <button onclick="stepHotspot(-1)" class="px-3 py-2 rounded-xl bg-carbon-900 border border-carbon-700 hover:border-paper-400 text-xs font-mono text-paper-100 transition">← Prev Pin</button>
+          <button onclick="stepHotspot(1)" class="px-3 py-2 rounded-xl bg-amberTicket text-carbon-950 font-semibold text-xs font-mono hover:bg-amber-400 transition">Next Pin →</button>
+        </div>
+      </div>
+
+      <!-- Zone Quick-Selector Pills for Current Screen -->
+      <div id="zonePillList" class="flex flex-wrap gap-2"></div>
+
+      <!-- Detailed Inspector Card -->
+      <div class="rounded-2xl bg-carbon-800 border border-carbon-750 overflow-hidden shadow-xl">
+        <!-- Inspector Header -->
+        <div class="px-6 py-4 bg-carbon-850 border-b border-carbon-750 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <span id="inspectorNumber" class="w-8 h-8 rounded-full bg-amberTicket text-carbon-950 font-mono font-bold text-sm flex items-center justify-center shrink-0">1</span>
+            <div>
+              <p id="inspectorRole" class="font-mono text-[10px] uppercase tracking-wider text-amberTicket">TOP APP BAR &amp; QUICK CONTROLS</p>
+              <h3 id="inspectorTitle" class="text-lg font-bold text-paper-100">Brand Header, Allowance Pill &amp; Theme Switch</h3>
+            </div>
+          </div>
+          <span id="inspectorTriggerBadge" class="hidden sm:inline-block font-mono text-[10px] px-2.5 py-1 rounded-lg bg-carbon-900 border border-carbon-700 text-paper-200">TAP ACTION</span>
+        </div>
+
+        <!-- Inspector Body -->
+        <div class="p-6 space-y-5">
+          <!-- What Happens When You Click It -->
+          <div class="space-y-2">
+            <div class="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-emeraldTicket">
+              <span>⚡</span>
+              <span>What Happens When You Click It</span>
+            </div>
+            <div id="inspectorTapBehavior" class="rounded-xl bg-carbon-900/90 border border-carbon-750 p-4 text-sm text-paper-100 leading-relaxed space-y-2">
+            </div>
+          </div>
+
+          <!-- Data, Math & Architecture Under the Hood -->
+          <div class="space-y-2">
+            <div class="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-amberTicket">
+              <span>⚙</span>
+              <span>Data &amp; Architecture Under the Hood</span>
+            </div>
+            <div id="inspectorArchitecture" class="rounded-xl bg-carbon-900/90 border border-carbon-750 p-4 text-sm text-paper-200 leading-relaxed space-y-2">
+            </div>
+          </div>
+
+          <!-- Connected Screens / Cross-Links -->
+          <div id="inspectorLinksContainer" class="pt-1 flex flex-wrap items-center gap-2">
+            <span class="font-mono text-[10px] uppercase text-paper-400 mr-1">Connected Flows:</span>
+            <div id="inspectorLinks" class="flex flex-wrap gap-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Reference Cheat Sheet -->
+      <div class="rounded-2xl bg-carbon-800/60 border border-carbon-750 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-carbon-900/80 border border-carbon-750">
+          <p class="font-mono text-[10px] text-emeraldTicket font-bold">NEEDED STAMP</p>
+          <p class="text-paper-400 mt-1">Essential expenses (food, rent, utilities). Counted in total weekly spend, excluded from impulse warning pills.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-carbon-900/80 border border-carbon-750">
+          <p class="font-mono text-[10px] text-amberTicket font-bold">NOT NEEDED STAMP</p>
+          <p class="text-paper-400 mt-1">Discretionary/impulse buys. Highlights in the Home amber pill &amp; triggers widget <span class="font-mono">!</span> attention markers.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-carbon-900/80 border border-carbon-750">
+          <p class="font-mono text-[10px] text-paper-200 font-bold">9 PM DIGEST &amp; WIDGETS</p>
+          <p class="text-paper-400 mt-1">Unreviewed items trigger a 9 PM reminder notification where you can stamp <span class="font-mono">Needed</span> directly from the shade.</p>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // COMPLETE DOCUMENTATION DATA FOR ALL 5 SCREENS & HOTSPOTS
+    // =========================================================================
+    const SCREENS = {
+      home: {
+        badge: 'SCREEN 01 / 05',
+        title: 'Home Screen — Daily Triage & Budget Pulse',
+        desc: 'Your primary daily landing screen: checks remaining weekly allowance at a glance and stamps incoming UPI debits in one tap.',
+        zones: [
+          {
+            id: 'home-topbar',
+            num: 1,
+            role: 'TOP APP BAR & QUICK CONTROLS',
+            title: 'Brand Header, Weekly Allowance Pill & Theme Toggle',
+            trigger: 'Opens Sheet / Toggles Theme',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Tapping <span class="font-mono text-amberTicket">₹1,200 INR</span> pill:</strong> Opens the <strong>Budget Controls</strong> bottom sheet so you can adjust Weekly Limit, Monthly Limit, or Savings Target immediately.</li>
+                <li><strong>Tapping the Sun/Moon button:</strong> Switches SpendTicket between <strong>Warm Carbon Dark</strong> and <strong>Thermal Paper Light</strong> themes and syncs the active theme to both home screen widgets.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Displays the active HDFC Bank UPI SMS parser status badge under the thermal ticket mark. Weekly allowance is read from <strong>Preferences DataStore</strong> (either manual value or 4-week rolling <span class="font-mono text-amberTicket">Auto</span> baseline).</p>
+            `,
+            links: [
+              { label: 'Jump to Budget Controls Sheet →', screen: 'budget', zone: 'budget-weekly' }
+            ]
+          },
+          {
+            id: 'home-hero',
+            num: 2,
+            role: 'HERO BUDGET TICKET CARD',
+            title: 'Remaining Allowance, Impulse Pill & Goal Bars',
+            trigger: 'Readout & Goal Tracking',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Top Amber Pill (<span class="font-mono text-amberTicket">NOT NEEDED THIS WEEK ₹0</span>):</strong> Live counter of discretionary spend stamped as <em>Not needed</em> during the current Mon–Sun week.</li>
+                <li><strong>Hero Readout (<span class="font-mono">₹985 left this week</span>):</strong> Dynamically subtracts all weekly debits from your weekly cap. Turns amber if you exceed your weekly allowance.</li>
+                <li><strong>Monthly &amp; Savings Bars:</strong> Track cumulative monthly spending (<span class="font-mono">₹8,613.41 / ₹12,000</span>) and independent month-end savings headroom (<span class="font-mono">₹3,386.59 / ₹1,500</span>).</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Computed reactively from Room's current-week <span class="font-mono">ExpenseEntity</span> flow. Changes here immediately invoke <span class="font-mono text-amberTicket">SpendWidgetUpdater</span> so your home screen thermal receipt and bar chart stay in sync.</p>
+            `,
+            links: [
+              { label: 'See Detailed Pace Chart in Dashboard →', screen: 'dashboard', zone: 'dash-pace' }
+            ]
+          },
+          {
+            id: 'home-inbox',
+            num: 3,
+            role: 'UNTAGGED INBOX TRIAGE',
+            title: 'One-Tap Expense Stamping (Try Clicking It!)',
+            trigger: 'Stamps Expense in Room DB',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Tapping <span class="text-emeraldTicket font-semibold">Needed</span>:</strong> Stamps the transaction as essential, moves it down into <em>Recently Stamped</em>, and decrements the Inbox &amp; Transactions badge count.</li>
+                <li><strong>Tapping <span class="text-amberTicket font-semibold">Not needed</span>:</strong> Marks it as discretionary spend, immediately adding its amount to the amber <em>NOT NEEDED THIS WEEK</em> pill above.</li>
+                <li><em>Try clicking Needed or Not needed inside the phone mockup on the left to test it live!</em></li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Incoming HDFC UPI SMS alerts are parsed in memory (raw SMS text is never stored) and inserted with status <span class="font-mono">UNTAGGED</span>. If any items remain untagged at <strong>9:00 PM</strong>, <span class="font-mono text-amberTicket">DailyDigestReceiver</span> fires an actionable notification allowing one-tap tagging from the lock screen.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'home-stamped',
+            num: 4,
+            role: 'RECENTLY STAMPED & PAYMENT GROUPS',
+            title: 'Transaction History Preview & Expandable Groups',
+            trigger: 'Expands Group / Opens Detail',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Tapping <span class="font-mono">All Transactions →</span>:</strong> Navigates directly to the full searchable, filterable <strong>Transactions Ledger</strong>.</li>
+                <li><strong>Tapping <span class="font-mono text-emeraldTicket">⧉ 2 PAYMENTS ⌄</span> card:</strong> Expands or collapses bundled back-to-back payments (e.g., two quick UPI scans for <em>Milk &amp; Bread</em>) into individual timestamps and amounts.</li>
+                <li><strong>Tapping any transaction row:</strong> Opens the transaction detail editor to edit notes, change its stamp, or group/ungroup entries.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Displays the most recent stamped debits with custom perforated thermal stamp badges (<span class="font-mono text-emeraldTicket">NEEDED</span> / <span class="font-mono text-amberTicket">NOT NEEDED</span>) and UPI reference IDs for bank statement reconciliation.</p>
+            `,
+            links: [
+              { label: 'Open Full Transactions Ledger →', screen: 'transactions', zone: 'tx-list' }
+            ]
+          },
+          {
+            id: 'home-bottomnav',
+            num: 5,
+            role: 'BOTTOM NAVIGATION BAR',
+            title: '3-Tab Core App Switcher with Live Badge',
+            trigger: 'Switches Top-Level Screens',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Home:</strong> Daily budget hero card + untagged inbox triage.</li>
+                <li><strong>Dashboard:</strong> Weekly daily-pace bar chart, category split, and goal progress.</li>
+                <li><strong>Transactions:</strong> Full historical ledger with date/tag/group filters. The circular badge (<span class="font-mono">1</span>) shows how many untagged debits still need review.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Uses single-top Jetpack Compose navigation so switching tabs preserves scroll state and filter selections without re-querying Room unnecessarily.</p>
+            `,
+            links: [
+              { label: 'Go to Dashboard →', screen: 'dashboard', zone: 'dash-header' },
+              { label: 'Go to Transactions →', screen: 'transactions', zone: 'tx-header' }
+            ]
+          }
+        ]
+      },
+
+      dashboard: {
+        badge: 'SCREEN 02 / 05',
+        title: 'Dashboard — Pace Analytics & Goal Health',
+        desc: 'Visualizes whether your daily spending rate is sustainable across the week and tracks monthly limits independently of weekly cashflow.',
+        zones: [
+          {
+            id: 'dash-header',
+            num: 1,
+            role: 'DASHBOARD HEADER',
+            title: 'Active Week Range & Quick Allowance Controls',
+            trigger: 'Opens Budget Controls',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li>Shows the exact Monday–Sunday window being analyzed (<span class="font-mono">07 DEC - 13 DEC</span>).</li>
+                <li>Tapping <span class="font-mono text-amberTicket">₹1,200 INR</span> opens the <strong>Budget Controls</strong> sheet to recalibrate your weekly pace line in real time.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>All metrics on the Dashboard are scoped strictly to the ISO Monday–Sunday week boundary, ensuring Sunday night resets cleanly into Monday morning.</p>
+            `,
+            links: [
+              { label: 'Open Budget Controls →', screen: 'budget', zone: 'budget-weekly' }
+            ]
+          },
+          {
+            id: 'dash-strip',
+            num: 2,
+            role: '3-COLUMN METRIC STRIP',
+            title: 'Spent, Remaining & Daily Average Readout',
+            trigger: 'Summary Telemetry',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>SPENT (<span class="font-mono">₹215</span>):</strong> Total debits recorded since Monday 00:00.</li>
+                <li><strong>LEFT (<span class="font-mono text-emeraldTicket">₹985</span>):</strong> Remaining weekly budget before hitting your cap.</li>
+                <li><strong>AVG / DAY (<span class="font-mono text-amberTicket">₹215</span>):</strong> Your actual average daily burn rate across elapsed days of the week—also used to scale the home screen hanging-bar widget!</li>
+              </ul>
+            `,
+            archHtml: `
+              <p><span class="font-mono">AVG / DAY = currentWeekSpend ÷ elapsedDaysInWeek</span>. Passing this exact metric into <span class="font-mono text-amberTicket">SpendTicketBarsWidget</span> prevents rare ₹7,000 rent spikes from flattening everyday ₹150–₹200 bars.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'dash-pace',
+            num: 3,
+            role: 'DAILY SPEND VS PACE CHART',
+            title: '7-Day Bar Chart & Dashed Pace Threshold',
+            trigger: 'Visual Outlier Detection',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Dashed Amber Line (<span class="font-mono text-amberTicket">PACE ₹171.43/D</span>):</strong> Your ideal daily allowance (<span class="font-mono">₹1,200 ÷ 7 days</span>).</li>
+                <li><strong>Bar Color Coding:</strong> Days below the dashed pace line render in crisp off-white (<em>Within pace</em>); days exceeding the daily pace highlight in bright amber (<em>Above pace</em>, such as Monday's ₹215).</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Calculates <span class="font-mono">dailyPace = weeklyAllowance / 7.0</span> and counts how many days exceeded that threshold (<span class="font-mono">"1 day above daily pace"</span>) to give early warning before the weekend.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'dash-breakdown',
+            num: 4,
+            role: 'NEEDED VS NOT NEEDED BREAKDOWN',
+            title: 'Spending Quality Split & Inbox Jump Link',
+            trigger: 'Jumps to Home Inbox',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li>Breaks your weekly total (<span class="font-mono">₹215</span>) into percentage and rupee shares across <strong>Needed (35%)</strong>, <strong>Not needed (0%)</strong>, and <strong>Untagged (65%)</strong>.</li>
+                <li><strong>Tapping <span class="font-mono">Tag in Home Inbox →</span>:</strong> Jumps straight back to the Home Screen's untagged triage card to clear pending items.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Encourages high tagging coverage so your monthly behavioral analytics reflect true essential vs. discretionary habits rather than uncategorized transfers.</p>
+            `,
+            links: [
+              { label: 'Jump to Home Inbox →', screen: 'home', zone: 'home-inbox' }
+            ]
+          },
+          {
+            id: 'dash-goals',
+            num: 5,
+            role: 'LIMITS & SAVINGS GOALS CARD',
+            title: 'Monthly Ceiling & Independent Savings Headroom',
+            trigger: 'Opens Budget Controls Sheet',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Tapping <span class="font-mono text-amberTicket">Edit Goals</span>:</strong> Launches the <strong>Budget Controls</strong> bottom sheet.</li>
+                <li><strong>Monthly Spending Limit:</strong> Shows cumulative monthly spend (<span class="font-mono">₹8,613.41 of ₹12,000</span>, 72% used) and remaining monthly buffer (<span class="font-mono">₹3,386.59</span>).</li>
+                <li><strong>Month End Savings Target:</strong> Tracks whether your remaining monthly headroom (<span class="font-mono">₹3,386.59</span>) exceeds your <span class="font-mono">₹1,500</span> savings goal.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Marked <em>(Independent)</em> because your Monthly Limit and Savings Target evaluate across the calendar month even when individual weeks experience one-off rent or bill spikes.</p>
+            `,
+            links: [
+              { label: 'Open Budget Controls Sheet →', screen: 'budget', zone: 'budget-savings' }
+            ]
+          }
+        ]
+      },
+
+      transactions: {
+        badge: 'SCREEN 03 / 05',
+        title: 'Transactions Ledger — Full Audit & Grouping',
+        desc: 'Complete offline history of every parsed debit with multi-axis filtering by time horizon, date grouping, and stamp status.',
+        zones: [
+          {
+            id: 'tx-header',
+            num: 1,
+            role: 'LEDGER HEADER & SORT TOGGLE',
+            title: 'Aggregate Totals & Chronological Sort',
+            trigger: 'Toggles Newest / Oldest Sort',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li>Displays live aggregate stats for the active filter (<span class="font-mono">21 DEBITS · 1 GROUP · ₹9,607.76</span>).</li>
+                <li><strong>Tapping <span class="font-mono text-amberTicket">↓ Newest</span>:</strong> Reverses sort order between newest-first and oldest-first.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Aggregate totals recalculate dynamically in memory whenever you change time horizon or tag filters, giving instant subtotals for any slice of your history.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'tx-filters',
+            num: 2,
+            role: 'MULTI-AXIS FILTER & GROUPING STRIPS',
+            title: 'Time Horizon, Group-By Granularity & Stamp Filters',
+            trigger: 'Filters Ledger List Live',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Row 1 (Time Horizon):</strong> Filter by <span class="font-mono">All Time</span>, <span class="font-mono">This Week</span>, <span class="font-mono">This Month</span>, or pick a <span class="font-mono">Custom</span> date range.</li>
+                <li><strong>Row 2 (<span class="font-mono">GROUP BY</span>):</strong> Cluster headers by <span class="font-mono">Day</span>, <span class="font-mono">Month</span>, <span class="font-mono">Year</span>, or view a continuous <span class="font-mono">Flat</span> list.</li>
+                <li><strong>Row 3 (Stamp Status):</strong> Filter by <span class="font-mono">All</span>, <span class="font-mono">Untagged</span>, <span class="font-mono">Needed</span>, or <span class="font-mono">Not needed</span>. <em>Try clicking the filter pills inside the phone!</em></li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Combines three orthogonal filter predicates cleanly in the ViewModel flow without mutating underlying Room records.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'tx-list',
+            num: 3,
+            role: 'DATE-GROUPED TRANSACTION LIST',
+            title: 'Daily Headers, Inline Triage & High-Value Entries',
+            trigger: 'Inspects / Edits Transaction',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Date Section Headers:</strong> Show transaction count and total spend per day (e.g., <span class="font-mono">04 DEC 2026 · 4 · ₹7,524.41</span>).</li>
+                <li><strong>Custom Notes &amp; Stamps:</strong> User-added context notes (like <em>"Room rent"</em> on the ₹7,000 transfer or <em>"lunch"</em>) appear directly under the merchant VPA alongside dashed <span class="font-mono text-emeraldTicket">NEEDED</span> or <span class="font-mono text-amberTicket">NOT NEEDED</span> stamps.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Supports multi-select grouping so multiple rapid UPI payments to the same vendor (or split items for one errand) can be bundled into a single collapsible group card.</p>
+            `,
+            links: []
+          }
+        ]
+      },
+
+      budget: {
+        badge: 'SCREEN 04 / 05',
+        title: 'Budget Controls — Interactive Modal Bottom Sheet',
+        desc: 'Tactile slider sheet accessible from Home or Dashboard for rapid adjustments with instant Live Save persistence.',
+        zones: [
+          {
+            id: 'budget-header',
+            num: 1,
+            role: 'BOTTOM SHEET HEADER',
+            title: 'Modal Title & Live Save Indicator',
+            trigger: 'Status Indicator',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li>Dragging the top handle down or tapping <strong>Done</strong> dismisses the sheet.</li>
+                <li><strong><span class="font-mono text-emeraldTicket">LIVE SAVE</span> badge:</strong> Confirms that every slider drag or preset chip tap writes immediately to DataStore—there is no risk of losing edits if you swipe the sheet away.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Writes debounced updates to <span class="font-mono">BudgetPreferences</span> and triggers <span class="font-mono text-amberTicket">SpendWidgetUpdater.refreshAll()</span> upon dismissal so home screen widgets immediately adopt the new budget ceiling.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'budget-weekly',
+            num: 2,
+            role: 'WEEKLY LIMIT CONTROL',
+            title: 'Weekly Allowance Slider & Quick Preset Chips',
+            trigger: 'Updates Weekly Cap Live',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Slider:</strong> Drag smoothly to set any custom weekly spending limit (try dragging the slider inside the phone!).</li>
+                <li><strong><span class="font-mono">Auto</span> Chip:</strong> Dynamically derives your weekly budget from your trailing 4-week spending average.</li>
+                <li><strong>Fixed Chips (<span class="font-mono">₹1,500</span>, <span class="font-mono">₹2,500</span>, <span class="font-mono">₹4,000</span>):</strong> One-tap presets for common weekly budgets.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Directly governs the Home screen hero countdown (<span class="font-mono">left this week</span>), the Dashboard dashed pace line (<span class="font-mono">Allowance ÷ 7</span>), and the Thermal Receipt widget's segmented drain bar.</p>
+            `,
+            links: [
+              { label: 'See Effect on Home Hero Card →', screen: 'home', zone: 'home-hero' }
+            ]
+          },
+          {
+            id: 'budget-monthly',
+            num: 3,
+            role: 'MONTHLY LIMIT CONTROL',
+            title: 'Optional Monthly Ceiling & Off Toggle',
+            trigger: 'Updates Monthly Cap Live',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li>Set an overarching monthly cap (<span class="font-mono">₹5,000</span> to <span class="font-mono">₹20,000+</span>) or tap <strong>Off</strong> to disable monthly limit tracking cleanly.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Evaluates total debits from the 1st of the current calendar month through today, feeding the secondary progress bar on both Home and Dashboard.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'budget-savings',
+            num: 4,
+            role: 'SAVINGS TARGET & HORIZON',
+            title: 'Savings Goal Amount & Week-End vs Month-End Toggle',
+            trigger: 'Updates Savings Goal & Horizon',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Savings Slider &amp; Chips:</strong> Choose how much unspent budget headroom you want to protect (<span class="font-mono">Off</span>, <span class="font-mono">₹1,000</span>, <span class="font-mono">₹2,500</span>, <span class="font-mono">₹5,000</span>).</li>
+                <li><strong><span class="font-mono">Week End</span> vs <span class="font-mono text-emeraldTicket">Month End</span> Toggle:</strong> Chooses whether savings headroom is measured against your weekly allowance or your monthly spending limit.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Switching between <em>Week End</em> and <em>Month End</em> dynamically updates the label and formula on both the Home hero card and Dashboard Goals card.</p>
+            `,
+            links: [
+              { label: 'Check Goals Card on Dashboard →', screen: 'dashboard', zone: 'dash-goals' }
+            ]
+          }
+        ]
+      },
+
+      settings: {
+        badge: 'SCREEN 05 / 05',
+        title: 'Settings & Onboarding — Precision Inputs & Tour',
+        desc: 'Dedicated settings cards for exact rupee keyboard entry, onboarding walkthrough replay, and offline widget configuration.',
+        zones: [
+          {
+            id: 'settings-inputs',
+            num: 1,
+            role: 'PRECISION NUMERIC BUDGET SETTINGS',
+            title: 'Exact Rupee Text Fields & Horizon Selector',
+            trigger: 'Keyboard Numeric Entry',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Outlined Text Inputs:</strong> When sliders aren't granular enough, type exact rupee figures (e.g., <span class="font-mono">₹1200</span>, <span class="font-mono">₹12000</span>, <span class="font-mono">₹1500</span>) directly with the numeric keypad.</li>
+                <li><strong>Inline <span class="font-mono text-amberTicket">Auto</span> Action:</strong> Resets the weekly field back to automatic calculation with one tap.</li>
+                <li><strong>Savings Target Horizon Pills:</strong> Mirrors the <span class="font-mono">Week End</span> / <span class="font-mono">Month End</span> segmented control with instant <span class="font-mono text-emeraldTicket">AUTO-SAVE</span>.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Sanitizes non-numeric input and guards against zero/negative edge cases before persisting to Preferences DataStore.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'settings-onboarding',
+            num: 2,
+            role: 'APP ONBOARDING TRIP CARD',
+            title: '4-Step Visual Walkthrough Replay',
+            trigger: 'Launches Onboarding Flow',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Tapping <span class="font-mono text-amberTicket">Replay</span>:</strong> Re-opens the 4-step interactive visual tour covering SMS permissions, one-tap inbox stamping, 9 PM daily digest notifications, and home screen widgets.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Helpful after major feature updates or when verifying that notification and SMS permissions remain granted on Android 13+.</p>
+            `,
+            links: []
+          },
+          {
+            id: 'settings-widgets',
+            num: 3,
+            role: 'OFFLINE ENGINE & WIDGET ARCHITECTURE',
+            title: 'Zero-Cloud Privacy & Dual Glance Widgets',
+            trigger: 'System Architecture Note',
+            tapHtml: `
+              <ul class="list-disc pl-4 space-y-1.5">
+                <li><strong>Zero Cloud / Zero Backup:</strong> <span class="font-mono">android:allowBackup="false"</span> ensures sensitive financial records never leave your phone.</li>
+                <li><strong>Dual 4×2 Home Screen Widgets:</strong> Both the <em>Thermal Receipt Stub</em> and the <em>Golden-Amber Hanging Bar Chart</em> (scaled to your daily average with contrast spike colors) read locally from Room and DataStore cache.</li>
+              </ul>
+            `,
+            archHtml: `
+              <p>Protected by a 12-hour <span class="font-mono">WorkManager</span> background sync plus instant event-driven refreshes whenever you stamp or edit an expense.</p>
+            `,
+            links: [
+              { label: 'Back to Home Screen →', screen: 'home', zone: 'home-topbar' }
+            ]
+          }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // STATE & INTERACTION ENGINE
+    // =========================================================================
+    let currentScreen = 'home';
+    let currentZoneId = 'home-topbar';
+    let xrayEnabled = true;
+    let inboxStampedState = null; // null | 'NEEDED' | 'NOT_NEEDED'
+    let weeklyLimitVal = 1200;
+    let monthlyLimitVal = 12000;
+    let savingsTargetVal = 1500;
+    let sortNewestFirst = true;
+
+    function switchScreen(screenKey, targetZoneId = null) {
+      currentScreen = screenKey;
+
+      // Update Top Tabs
+      document.querySelectorAll('.screen-tab').forEach(btn => {
+        btn.classList.remove('bg-carbon-800', 'text-paper-100', 'border', 'border-carbon-700', 'shadow-sm');
+        btn.classList.add('text-paper-400');
+        const numSpan = btn.querySelector('span');
+        if (numSpan) {
+          numSpan.classList.remove('text-amberTicket');
+          numSpan.classList.add('text-paper-600');
+        }
+      });
+      const activeTab = document.getElementById(`tab-${screenKey}`);
+      if (activeTab) {
+        activeTab.classList.add('bg-carbon-800', 'text-paper-100', 'border', 'border-carbon-700', 'shadow-sm');
+        activeTab.classList.remove('text-paper-400');
+        const numSpan = activeTab.querySelector('span');
+        if (numSpan) {
+          numSpan.classList.add('text-amberTicket');
+          numSpan.classList.remove('text-paper-600');
+        }
+      }
+
+      // Show matching phone screen view
+      document.querySelectorAll('.screen-view').forEach(view => view.classList.add('hidden'));
+      const activeView = document.getElementById(`view-${screenKey}`);
+      if (activeView) activeView.classList.remove('hidden');
+
+      // Update Screen Overview Banner
+      const screenData = SCREENS[screenKey];
+      document.getElementById('screenBadge').textContent = screenData.badge;
+      document.getElementById('screenOverviewTitle').textContent = screenData.title;
+      document.getElementById('screenOverviewDesc').textContent = screenData.desc;
+
+      // Render Zone Quick Pills
+      const pillList = document.getElementById('zonePillList');
+      pillList.innerHTML = screenData.zones.map(z => `
+        <button onclick="selectZone('${z.id}')" id="quickpill-${z.id}"
+          class="px-3 py-1.5 rounded-xl text-xs font-medium border transition flex items-center gap-1.5 bg-carbon-800 border-carbon-750 text-paper-200 hover:border-amberTicket/60">
+          <span class="w-4 h-4 rounded-full bg-amberTicket text-carbon-950 font-mono text-[10px] font-bold flex items-center justify-center">${z.num}</span>
+          <span>${z.title.split('&')[0].trim()}</span>
+        </button>
+      `).join('');
+
+      // Select initial or requested hotspot zone
+      const zoneToSelect = targetZoneId || screenData.zones[0].id;
+      selectZone(zoneToSelect);
+    }
+
+    function selectZone(zoneId, event = null) {
+      if (event) event.stopPropagation();
+      currentZoneId = zoneId;
+
+      const screenData = SCREENS[currentScreen];
+      const zone = screenData.zones.find(z => z.id === zoneId) || screenData.zones[0];
+
+      // Highlight zone bounding box & active pin inside phone
+      document.querySelectorAll('.inspect-zone').forEach(el => {
+        el.classList.remove('zone-active');
+        const pin = el.querySelector('.hotspot-pin');
+        if (pin) pin.classList.remove('pin-active');
+      });
+
+      const targetEl = document.querySelector(`[data-zone="${zone.id}"]`);
+      if (targetEl) {
+        targetEl.classList.add('zone-active');
+        const pin = targetEl.querySelector('.hotspot-pin');
+        if (pin) pin.classList.add('pin-active');
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      // Highlight quick pill
+      document.querySelectorAll('#zonePillList button').forEach(btn => {
+        btn.classList.remove('border-amberTicket', 'bg-carbon-750', 'text-paper-100');
+        btn.classList.add('border-carbon-750', 'bg-carbon-800', 'text-paper-200');
+      });
+      const activePill = document.getElementById(`quickpill-${zone.id}`);
+      if (activePill) {
+        activePill.classList.add('border-amberTicket', 'bg-carbon-750', 'text-paper-100');
+        activePill.classList.remove('border-carbon-750', 'bg-carbon-800', 'text-paper-200');
+      }
+
+      // Populate Inspector Card
+      document.getElementById('inspectorNumber').textContent = zone.num;
+      document.getElementById('inspectorRole').textContent = zone.role;
+      document.getElementById('inspectorTitle').textContent = zone.title;
+      document.getElementById('inspectorTriggerBadge').textContent = zone.trigger;
+      document.getElementById('inspectorTapBehavior').innerHTML = zone.tapHtml;
+      document.getElementById('inspectorArchitecture').innerHTML = zone.archHtml;
+
+      const linksContainer = document.getElementById('inspectorLinksContainer');
+      const linksDiv = document.getElementById('inspectorLinks');
+      if (zone.links && zone.links.length > 0) {
+        linksContainer.classList.remove('hidden');
+        linksDiv.innerHTML = zone.links.map(link => `
+          <button onclick="switchScreen('${link.screen}', '${link.zone}')"
+            class="px-3 py-1 rounded-lg bg-carbon-900 border border-amberTicket/50 hover:bg-amberTicket hover:text-carbon-950 font-mono text-xs text-amberTicket transition">
+            ${link.label}
+          </button>
+        `).join('');
+      } else {
+        linksContainer.classList.add('hidden');
+      }
+    }
+
+    function stepHotspot(delta) {
+      const zones = SCREENS[currentScreen].zones;
+      const idx = zones.findIndex(z => z.id === currentZoneId);
+      const nextIdx = (idx + delta + zones.length) % zones.length;
+      selectZone(zones[nextIdx].id);
+    }
+
+    function toggleXrayPins() {
+      xrayEnabled = !xrayEnabled;
+      const phone = document.getElementById('phoneScreenContainer');
+      const label = document.getElementById('xrayLabel');
+      const dot = document.getElementById('xrayDot');
+
+      if (xrayEnabled) {
+        phone.classList.remove('pins-hidden');
+        label.textContent = 'ON';
+        label.className = 'font-mono text-amberTicket';
+        dot.className = 'w-2 h-2 rounded-full bg-amberTicket';
+      } else {
+        phone.classList.add('pins-hidden');
+        label.textContent = 'OFF';
+        label.className = 'font-mono text-paper-400';
+        dot.className = 'w-2 h-2 rounded-full bg-paper-600';
+      }
+    }
+
+    // =========================================================================
+    // LIVE INTERACTIVE MOCKUP ACTIONS INSIDE THE PHONE
+    // =========================================================================
+    function showPhoneToast(msg) {
+      const toast = document.getElementById('phoneToast');
+      document.getElementById('phoneToastText').textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2400);
+    }
+
+    function stampInboxItem(status, event) {
+      event.stopPropagation();
+      selectZone('home-inbox');
+      inboxStampedState = status;
+
+      const card = document.getElementById('homeInboxCard');
+      const statusLabel = document.getElementById('inboxStatusLabel');
+      const buttons = document.getElementById('inboxActionButtons');
+      const header = document.getElementById('homeInboxHeader');
+      const notNeededVal = document.getElementById('homeNotNeededVal');
+      const navBadge = document.getElementById('navBadgeCount');
+
+      header.textContent = 'UNTAGGED INBOX (0)';
+      navBadge.classList.add('hidden');
+      card.classList.remove('border-dashed');
+
+      if (status === 'NEEDED') {
+        statusLabel.innerHTML = '<span class="inline-block px-2 py-0.5 rounded stamp-needed font-bold">NEEDED</span>';
+        notNeededVal.textContent = '₹0';
+        showPhoneToast('Stamped Amazon Pay (₹140) as NEEDED');
+      } else {
+        statusLabel.innerHTML = '<span class="inline-block px-2 py-0.5 rounded stamp-not-needed font-bold">NOT NEEDED</span>';
+        notNeededVal.textContent = '₹140';
+        showPhoneToast('Stamped Amazon Pay (₹140) as NOT NEEDED');
+      }
+
+      buttons.innerHTML = `
+        <button onclick="resetInteractiveDemo(event)" class="col-span-2 py-1.5 rounded-xl bg-carbon-750 text-[11px] font-mono text-paper-200 hover:text-paper-100 transition">
+          ↺ Undo Stamp (Restore to Untagged Inbox)
+        </button>
+      `;
+    }
+
+    function toggleGroupExpand(event) {
+      event.stopPropagation();
+      selectZone('home-stamped');
+      const children = document.getElementById('groupChildren');
+      const chevron = document.getElementById('groupChevron');
+      const isHidden = children.classList.contains('hidden');
+      if (isHidden) {
+        children.classList.remove('hidden');
+        chevron.textContent = '⌃';
+        showPhoneToast('Expanded 2 grouped payments (₹52 + ₹30)');
+      } else {
+        children.classList.add('hidden');
+        chevron.textContent = '⌄';
+      }
+    }
+
+    function openBudgetFromPhone(event) {
+      event.stopPropagation();
+      switchScreen('budget', 'budget-weekly');
+      showPhoneToast('Opened Budget Controls Sheet');
+    }
+
+    function navigateFromPhone(screenKey, event) {
+      event.stopPropagation();
+      switchScreen(screenKey);
+    }
+
+    function togglePhoneTheme(event) {
+      event.stopPropagation();
+      const phone = document.getElementById('phoneScreenContainer');
+      phone.classList.toggle('phone-light');
+      const isLight = phone.classList.contains('phone-light');
+      showPhoneToast(isLight ? 'Previewing Thermal Paper Light Theme' : 'Switched to Warm Carbon Dark Theme');
+    }
+
+    function toggleSortOrder(event) {
+      event.stopPropagation();
+      selectZone('tx-header');
+      sortNewestFirst = !sortNewestFirst;
+      document.getElementById('sortOrderLabel').textContent = sortNewestFirst ? '↓ Newest' : '↑ Oldest';
+      showPhoneToast(sortNewestFirst ? 'Sorted: Newest first' : 'Sorted: Oldest first');
+    }
+
+    function filterTxTag(tag, event) {
+      event.stopPropagation();
+      selectZone('tx-filters');
+
+      document.querySelectorAll('.tx-filter-pill').forEach(btn => {
+        btn.classList.remove('bg-paper-100', 'text-carbon-900', 'font-semibold');
+        btn.classList.add('bg-carbon-800', 'border', 'border-carbon-700', 'text-paper-400');
+      });
+      const activeBtn = document.getElementById(`txFilter-${tag}`);
+      if (activeBtn) {
+        activeBtn.classList.add('bg-paper-100', 'text-carbon-900', 'font-semibold');
+        activeBtn.classList.remove('bg-carbon-800', 'border', 'border-carbon-700', 'text-paper-400');
+      }
+
+      document.querySelectorAll('.tx-row').forEach(row => {
+        if (tag === 'ALL' || row.dataset.tag === tag) {
+          row.classList.remove('hidden');
+        } else {
+          row.classList.add('hidden');
+        }
+      });
+    }
+
+    function updateBudgetSliders(type, val) {
+      const num = parseInt(val, 10);
+      const formatted = num === 0 ? 'Off' : `₹${num.toLocaleString('en-IN')}`;
+      if (type === 'weekly') {
+        weeklyLimitVal = num;
+        document.getElementById('sheetWeeklyLabel').textContent = formatted;
+        document.querySelectorAll('.live-weekly-cap').forEach(el => el.textContent = formatted);
+        const left = num - 215;
+        document.getElementById('homeLeftVal').textContent = `₹${left.toLocaleString('en-IN')}`;
+      } else if (type === 'monthly') {
+        monthlyLimitVal = num;
+        document.getElementById('sheetMonthlyLabel').textContent = formatted;
+        document.querySelectorAll('.live-monthly-cap').forEach(el => el.textContent = formatted);
+      } else if (type === 'savings') {
+        savingsTargetVal = num;
+        document.getElementById('sheetSavingsLabel').textContent = formatted;
+        document.querySelectorAll('.live-savings-cap').forEach(el => el.textContent = formatted);
+      }
+    }
+
+    function setPreset(type, val, event) {
+      event.stopPropagation();
+      if (type === 'weekly') {
+        document.getElementById('weeklySlider').value = val;
+        selectZone('budget-weekly');
+      } else if (type === 'monthly') {
+        document.getElementById('monthlySlider').value = val;
+        selectZone('budget-monthly');
+      } else if (type === 'savings') {
+        document.getElementById('savingsSlider').value = val;
+        selectZone('budget-savings');
+      }
+      updateBudgetSliders(type, val);
+      showPhoneToast(`Live-saved ${type} limit: ${val === 0 ? 'Off' : '₹' + val.toLocaleString('en-IN')}`);
+    }
+
+    function setHorizon(mode, event) {
+      event.stopPropagation();
+      selectZone('budget-savings');
+      const weekBtn = document.getElementById('horizonWeekBtn');
+      const monthBtn = document.getElementById('horizonMonthBtn');
+      if (mode === 'week') {
+        weekBtn.className = 'py-2 rounded-full bg-emeraldTicket text-carbon-950 font-semibold';
+        monthBtn.className = 'py-2 rounded-full bg-carbon-850 border border-carbon-700 text-paper-400';
+        showPhoneToast('Savings horizon set to Week End');
+      } else {
+        monthBtn.className = 'py-2 rounded-full bg-emeraldTicket text-carbon-950 font-semibold';
+        weekBtn.className = 'py-2 rounded-full bg-carbon-850 border border-carbon-700 text-paper-400';
+        showPhoneToast('Savings horizon set to Month End');
+      }
+    }
+
+    function resetInteractiveDemo(event = null) {
+      if (event) event.stopPropagation();
+      inboxStampedState = null;
+
+      // Restore Home Inbox
+      document.getElementById('homeInboxHeader').textContent = 'UNTAGGED INBOX (1)';
+      document.getElementById('navBadgeCount').classList.remove('hidden');
+      document.getElementById('homeInboxCard').classList.add('border-dashed');
+      document.getElementById('inboxStatusLabel').innerHTML = 'UNTAGGED';
+      document.getElementById('homeNotNeededVal').textContent = '₹0';
+      document.getElementById('inboxActionButtons').innerHTML = `
+        <button onclick="stampInboxItem('NEEDED', event)" class="py-2 rounded-xl bg-emeraldTicket-dark border border-emeraldTicket-border hover:bg-emeraldTicket/25 text-xs font-semibold text-[#64C79D] transition">
+          Needed
+        </button>
+        <button onclick="stampInboxItem('NOT_NEEDED', event)" class="py-2 rounded-xl bg-amberTicket-dark border border-amberTicket-border hover:bg-amberTicket/25 text-xs font-semibold text-amberTicket transition">
+          Not needed
+        </button>
+      `;
+
+      // Restore Sliders
+      document.getElementById('weeklySlider').value = 1200;
+      document.getElementById('monthlySlider').value = 12000;
+      document.getElementById('savingsSlider').value = 1500;
+      updateBudgetSliders('weekly', 1200);
+      updateBudgetSliders('monthly', 12000);
+      updateBudgetSliders('savings', 1500);
+
+      // Restore Theme & Filters
+      document.getElementById('phoneScreenContainer').classList.remove('phone-light');
+      filterTxTag('ALL', { stopPropagation: () => {} });
+      selectZone(currentZoneId);
+      showPhoneToast('Demo state reset to default');
+    }
+
+    // Keyboard navigation for hotspots
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') stepHotspot(1);
+      if (e.key === 'ArrowLeft') stepHotspot(-1);
+    });
+
+    // Initialize on load
+    switchScreen('home', 'home-topbar');
+  </script>
+</body>
+</html>
